@@ -1,0 +1,17 @@
+{
+  "field_id": "field_001",
+  "area_hectares": 1.0,
+  "soil_type": "loam",
+  "location": {
+    "latitude": 40.7128,
+    "longitude": -74.0060
+  },
+  "initial_soil_moisture": 0.35,
+  "field_capacity": 0.40,
+  "wilting_point": 0.15,
+  "crop": {
+    "name": "maize",
+    "planting_date": "2024-04-15",
+    "max_root_depth_cm": 120
+  }
+}

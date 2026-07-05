@@ -1,0 +1,49 @@
+# Default configuration for crop_simulation
+
+simulation:
+  start_date: "2024-04-01"
+  end_date: "2024-09-30"
+  time_step_days: 1
+  random_seed: 42
+
+field:
+  area_hectares: 1.0
+  soil_type: "loam"
+  initial_soil_moisture: 0.35   # fraction (0-1)
+  field_capacity: 0.40          # fraction (0-1)
+  wilting_point: 0.15           # fraction (0-1)
+
+crop:
+  name: "maize"
+  planting_date: "2024-04-15"
+  max_root_depth_cm: 120
+  growth_stages:
+    - name: "initial"
+      duration_days: 20
+    - name: "development"
+      duration_days: 30
+    - name: "mid_season"
+      duration_days: 40
+    - name: "late_season"
+      duration_days: 30
+
+weather:
+  source: "synthetic"     # options: synthetic, csv
+  csv_path: null
+
+irrigation:
+  strategy: "threshold"   # options: threshold, scheduled, smart
+  threshold:
+    trigger_moisture_fraction: 0.25
+    target_moisture_fraction: 0.38
+  scheduled:
+    interval_days: 7
+    amount_mm: 25
+  smart:
+    forecast_horizon_days: 3
+    safety_margin: 0.05
+
+output:
+  directory: "outputs"
+  save_plots: true
+  save_csv: true
