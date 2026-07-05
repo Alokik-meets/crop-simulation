@@ -1,5 +1,7 @@
-numpy>=1.24
-pandas>=2.0
-pyyaml>=6.0
-matplotlib>=3.7
-pytest>=7.4
+
+plotly==5.18.0
+streamlit==1.29.0
+pandas==2.1.4
+matplotlib==3.8.2
+kaleido==0.2.1
+numpy==1.26.3
