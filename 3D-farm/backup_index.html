@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>🌾 3D Farm</title>
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; }
+
+    /* Overlays */
+    #titleOverlay {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      top: 12px;
+      z-index: 10;
+      color: #ffffff;
+      text-align: center;
+      font-size: 14px;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      backdrop-filter: blur(6px);
+      user-select: none;
+      pointer-events: none;
+    }
+
+    #stats {
+      position: absolute;
+      left: 12px;
+      bottom: 12px;
+      z-index: 10;
+      color: #eaf2ff;
+      font-size: 13px;
+      line-height: 1.35;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 12px;
+      backdrop-filter: blur(6px);
+      user-select: none;
+      pointer-events: none;
+      min-width: 240px;
+    }
+
+    #stats b { color: #ffffff; }
+
+    /* Canvas */
+    #c { width: 100%; height: 100%; display: block; }
+  </style>
+
+  <!-- Import maps for Three.js (ES modules) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="titleOverlay">🌾 3D Farm • Drag to rotate • Scroll to zoom</div>
+  <div id="stats"><b>Yield:</b> <span id="yieldText">0 kg/ha</span> &nbsp; | &nbsp; <b>Water:</b> <span id="waterText">0 mm</span></div>
+
+  <canvas id="c"></canvas>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    console.log('[3D-farm] three loaded:', THREE.REVISION);
+
+    // ---------- Renderer / Scene / Camera ----------
+    const canvas = document.getElementById('c');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb); // blue sky background
+
+    // ---------- Procedural clouds (simple billboard spheres) ----------
+    const cloudGroup = new THREE.Group();
+    scene.add(cloudGroup);
+
+    function addCloudCluster({ cx, cy, cz, count = 10, spread = 10, baseScale = 1 } = {}) {
+      for (let i = 0; i < count; i++) {
+        const r = Math.random();
+        const size = (0.9 + r * 1.2) * baseScale;
+        const geo = new THREE.SphereGeometry(size, 12, 10);
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 1,
+          metalness: 0,
+          transparent: true,
+          opacity: 0.9,
+        });
+        const puff = new THREE.Mesh(geo, mat);
+        puff.position.set(
+          cx + (Math.random() - 0.5) * spread,
+          cy + (Math.random() - 0.5) * spread * 0.35,
+          cz + (Math.random() - 0.5) * spread
+        );
+        cloudGroup.add(puff);
+      }
+    }
+
+    // Several clusters around the horizon
+    addCloudCluster({ cx: 0, cy: 26, cz: -40, count: 12, spread: 18, baseScale: 1.0 });
+    addCloudCluster({ cx: -30, cy: 24, cz: -10, count: 10, spread: 16, baseScale: 0.95 });
+    addCloudCluster({ cx: 30, cy: 23, cz: -20, count: 11, spread: 18, baseScale: 0.95 });
+    addCloudCluster({ cx: 10, cy: 26, cz: -60, count: 9, spread: 14, baseScale: 0.9 });
+
+    // Gentle drift
+    let cloudDrift = 0;
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
+    camera.position.set(14, 12, 18);
+
+    function animateClouds(t) {
+      // Very subtle drift to make clouds feel alive
+      cloudGroup.position.x = Math.sin(t * 0.03) * 1.2;
+      cloudGroup.position.z = Math.cos(t * 0.025) * 1.0;
+
+      // Slight rotation for parallax feel
+      cloudGroup.rotation.y = t * 0.003;
+    }
+    camera.position.set(14, 12, 18);
+
+    // ---------- OrbitControls ----------
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 1, 0);
+    controls.update();
+
+    // ---------- Lights ----------
+    const ambient = new THREE.AmbientLight(0xffffff, 0.35);
+    scene.add(ambient);
+
+    // ---------- Circular green ground with grid overlay (with soil underlayer) ----------
+    const groundGroup = new THREE.Group();
+    scene.add(groundGroup);
+
+    const groundRadius = 30;
+    const groundHeight = 0;
+
+    // Soil should never visually "bleed" into the grass.
+    // Use a very tight soil radius so only the green top disk is seen from any angle.
+    const soilThickness = 0.25; // depth of soil below the grass
+    const soilRadius = groundRadius * 0.95; // keep soil safely inside the grass edge
+
+
+    const soilGeo = new THREE.CylinderGeometry(soilRadius, soilRadius, soilThickness, 64, 1);
+
+
+    const soilMat = new THREE.MeshStandardMaterial({
+      color: 0x6b3f2a,
+      roughness: 0.98,
+      metalness: 0.02,
+    });
+    const soil = new THREE.Mesh(soilGeo, soilMat);
+    soil.position.y = groundHeight - soilThickness / 2 - 0.01; // push down to keep it invisible behind grass
+
+    soil.rotation.y = 0;
+    groundGroup.add(soil);
+
+
+
+    // Grass (top disk)
+    const groundGeo = new THREE.CircleGeometry(groundRadius, 96);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x2f8f3d,
+      roughness: 0.95,
+      metalness: 0.0,
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = groundHeight;
+    groundGroup.add(ground);
+
+    // Grid overlay: lines clipped by circle using opacity and scale
+    const gridGroup = new THREE.Group();
+    groundGroup.add(gridGroup);
+
+    const gridSize = groundRadius * 2;
+    const step = 2; // grid spacing
+    const half = gridSize / 2;
+
+    const gridMat = new THREE.LineBasicMaterial({
+      color: 0x0a7a2b,
+      transparent: true,
+      opacity: 0.22,
+    });
+
+    for (let i = -half; i <= half; i += step) {
+      const lineX = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(i, groundHeight + 0.001, -half),
+        new THREE.Vector3(i, groundHeight + 0.001, half),
+      ]);
+      const lineZ = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-half, groundHeight + 0.001, i),
+        new THREE.Vector3(half, groundHeight + 0.001, i),
+      ]);
+      gridGroup.add(new THREE.Line(lineX, gridMat));
+      gridGroup.add(new THREE.Line(lineZ, gridMat));
+    }
+
+    // Fade grid outside circle using a circular mask plane (cheap trick): draw circle as transparent ring
+    const gridMask = new THREE.Mesh(
+      new THREE.CircleGeometry(groundRadius, 64),
+      new THREE.MeshBasicMaterial({ color: 0x00ff00, transparent: true, opacity: 0 })
+    );
+    gridMask.rotation.x = -Math.PI / 2;
+    gridMask.position.y = groundHeight + 0.002;
+    gridGroup.add(gridMask);
+
+    // ---------- Yellow sun sphere (moves across the sky, and slowly recedes into the distance) ----------
+    const sunGroup = new THREE.Group();
+    scene.add(sunGroup);
+
+    const sunGeo = new THREE.SphereGeometry(2.25, 48, 32);
+    const sunMat = new THREE.MeshStandardMaterial({
+      color: 0xffcc55,
+      emissive: 0xffb52e,
+      emissiveIntensity: 1.1,
+      roughness: 0.45,
+      metalness: 0.05,
+    });
+
+    const sun = new THREE.Mesh(sunGeo, sunMat);
+    sun.position.set(12, 9.5, 8);
+    sunGroup.add(sun);
+
+    // Add a directional light to simulate the sun
+    const sunLight = new THREE.DirectionalLight(0xfff1c2, 1.1);
+    scene.add(sunLight);
+
+    // Visual glow
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(2.6, 42, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffd37a, transparent: true, opacity: 0.18, depthWrite: false })
+    );
+    glow.position.copy(sun.position);
+    sunGroup.add(glow);
+
+    // Simple sun "sky" path parameters (azimuth sweep + elevation arc)
+    const sunOrbitRadius = 18; // starting horizontal distance from scene center
+    const sunMinY = 2.0;      // low point of arc
+    const sunMaxY = 14.0;     // high point of arc
+    const sunZ = 0;            // keep it roughly in front/back centerline
+    const sunCenter = new THREE.Vector3(0, 1, 0);
+
+    // How fast the sun recedes into the distance over time (slow = small number)
+    const sunRecedeSpeed = 0.6; // units of distance per second
+    const sunMaxDistance = 260; // cap so it stays within the camera's far plane (500)
+
+
+    // ---------- Simple 3D plant (stem cylinder + canopy sphere), scalable ----------
+    // More realistic "crop" look: several thin stems + clumps/heads.
+    function makePlant({ stemHeight = 2.0, stemRadius = 0.03, canopyRadius = 0.35, seed = Math.random() } = {}) {
+      const plant = new THREE.Group();
+
+      // Root stem cluster (kept brown)
+      const stemCount = 4;
+      const stems = [];
+      for (let i = 0; i < stemCount; i++) {
+        const r = (i / Math.max(1, stemCount - 1)) * 2 * Math.PI + seed * 10;
+        const heightJitter = 0.85 + Math.random() * 0.35;
+
+        const stemGeo = new THREE.CylinderGeometry(
+          stemRadius * (0.9 + Math.random() * 0.25),
+          stemRadius * (0.7 + Math.random() * 0.2),
+          stemHeight * heightJitter,
+          10
+        );
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0x6b3e2e, roughness: 0.95, metalness: 0.0 });
+        const stem = new THREE.Mesh(stemGeo, stemMat);
+        stem.position.y = (stemHeight * heightJitter) / 2;
+        stem.rotation.z = (Math.random() - 0.5) * 0.2;
+        stem.rotation.x = Math.sin(r) * 0.03;
+        stem.position.x = Math.cos(r) * 0.06;
+        stem.position.z = Math.sin(r) * 0.06;
+        plant.add(stem);
+        stems.push(stem);
+      }
+
+      // Leaf blades / fronds (green)
+      const frondCount = 10;
+      const leaves = [];
+      const canopyY = stemHeight + canopyRadius * 0.35;
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: 0x2fbf63,
+        roughness: 0.85,
+        metalness: 0.0,
+      });
+
+      function makeBlade({ w = 0.06, h = 0.5, bend = 0.35 }) {
+        const geo = new THREE.PlaneGeometry(w, h, 6, 6);
+        const mesh = new THREE.Mesh(geo, leafMat);
+
+        // Bend vertices to look like blades
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const y = pos.getY(i);
+          const t = (y + h / 2) / h; // 0..1
+          const angle = (1 - t) * 0.0 + t * bend;
+          const x = pos.getX(i);
+          const z = Math.sin(angle) * t * w * 0.35;
+          pos.setZ(i, z);
+          pos.setX(i, x * (1 - t * 0.15));
+        }
+        geo.computeVertexNormals();
+        return mesh;
+      }
+
+      for (let i = 0; i < frondCount; i++) {
+        const a = (i / frondCount) * Math.PI * 2 + seed * 6;
+        const blade = makeBlade({
+          w: 0.05 + Math.random() * 0.04,
+          h: 0.45 + Math.random() * 0.35,
+          bend: 0.25 + Math.random() * 0.35,
+        });
+
+        const rad = 0.12 + Math.random() * 0.18;
+        blade.position.set(Math.cos(a) * rad, canopyY + (Math.random() - 0.5) * 0.12, Math.sin(a) * rad);
+        blade.rotation.y = a;
+        blade.rotation.x = (Math.random() - 0.5) * 0.35;
+        blade.rotation.z = (Math.random() - 0.5) * 0.2;
+
+        plant.add(blade);
+        leaves.push(blade);
+      }
+
+      // Grain/crop "head" clumps (small spheres) to look like real crops
+      const headClumps = 10;
+      const heads = [];
+      const headMat = new THREE.MeshStandardMaterial({ color: 0xd8b25a, roughness: 0.75, metalness: 0.05 });
+      for (let i = 0; i < headClumps; i++) {
+        const s = 0.05 + Math.random() * 0.05;
+        const geo = new THREE.SphereGeometry(s, 10, 8);
+        const head = new THREE.Mesh(geo, headMat);
+        const a = Math.random() * Math.PI * 2;
+        const rad = 0.07 + Math.random() * 0.12;
+        head.position.set(Math.cos(a) * rad, canopyY + Math.random() * 0.25, Math.sin(a) * rad);
+        plant.add(head);
+        heads.push(head);
+      }
+
+      // Store for future enhancements
+      plant.userData.stems = stems;
+      plant.userData.leaves = leaves;
+      plant.userData.heads = heads;
+      return plant;
+    }
+
+
+    // Place a few plants for context (plant is scalable later via scale or constructor args)
+    const plants = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const plant = makePlant({
+          stemHeight: 2.1,
+          stemRadius: 0.045 + (Math.random() * 0.02),
+          canopyRadius: 0.28 + (Math.random() * 0.1),
+        });
+        plant.position.set((c - 1) * 3.5, 0, (r - 1) * 3.5);
+        plant.scale.setScalar(0.9 + Math.random() * 0.2);
+        scene.add(plant);
+        plants.push(plant);
+      }
+    }
+
+    // ---------- Crop rows (10 rows of small green cubes) ----------
+    const cropRowCount = 10;
+    const cropColsPerRow = 6;
+    const cropSpacing = 0.9;      // along row
+    const cropRowSpacing = 1.05; // between rows
+    const startX = -((cropColsPerRow - 1) * cropSpacing) / 2;
+    const startZ = -((cropRowCount - 1) * cropRowSpacing) / 2;
+
+    const cropCubeGeo = new THREE.BoxGeometry(0.18, 0.12, 0.18);
+    const cropCubeMat = new THREE.MeshStandardMaterial({
+      color: 0x2fbf63,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+
+    const crops = [];
+    for (let row = 0; row < cropRowCount; row++) {
+      for (let col = 0; col < cropColsPerRow; col++) {
+        const cube = new THREE.Mesh(cropCubeGeo, cropCubeMat);
+        const x = startX + col * cropSpacing;
+        const z = startZ + row * cropRowSpacing;
+        cube.position.set(x, 0.06, z);
+
+        // Slight randomness for a natural look
+        const yJ = (Math.random() - 0.5) * 0.02;
+        cube.position.y += yJ;
+        cube.rotation.y = (Math.random() - 0.5) * 0.25;
+
+        scene.add(cube);
+        crops.push(cube);
+      }
+    }
+
+
+    // ---------- Soil moisture gauge (blue vertical bar) ----------
+    // A simple bar-chart style indicator: a thin base/socket on the ground
+    // plus a blue bar whose height scales with the current soil moisture (0..1).
+    const moistureGauge = new THREE.Group();
+    moistureGauge.position.set(-groundRadius * 0.55, 0, groundRadius * 0.55); // corner of the field
+    scene.add(moistureGauge);
+
+    const gaugeMaxHeight = 4; // world units for 100% moisture
+    const gaugeWidth = 0.5;
+
+    // Base/socket so the bar reads clearly against the grass
+    const gaugeBaseGeo = new THREE.CylinderGeometry(gaugeWidth * 0.75, gaugeWidth * 0.75, 0.08, 24);
+    const gaugeBaseMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8, metalness: 0.2 });
+    const gaugeBase = new THREE.Mesh(gaugeBaseGeo, gaugeBaseMat);
+    gaugeBase.position.y = 0.04;
+    moistureGauge.add(gaugeBase);
+
+    // Faint full-height outline so you can see the max-capacity envelope
+    const gaugeOutlineGeo = new THREE.BoxGeometry(gaugeWidth, gaugeMaxHeight, gaugeWidth);
+    const gaugeOutlineMat = new THREE.MeshBasicMaterial({
+      color: 0x2266ff,
+      transparent: true,
+      opacity: 0.08,
+      depthWrite: false,
+    });
+    const gaugeOutline = new THREE.Mesh(gaugeOutlineGeo, gaugeOutlineMat);
+    gaugeOutline.position.y = gaugeMaxHeight / 2 + 0.08;
+    moistureGauge.add(gaugeOutline);
+
+    // The actual moisture bar - blue, height driven by moisture level each frame
+    const moistureBarGeo = new THREE.BoxGeometry(gaugeWidth * 0.9, 1, gaugeWidth * 0.9); // unit height, scaled in animate()
+    const moistureBarMat = new THREE.MeshStandardMaterial({
+      color: 0x2288ff,
+      emissive: 0x1155cc,
+      emissiveIntensity: 0.25,
+      roughness: 0.35,
+      metalness: 0.1,
+    });
+    const moistureBar = new THREE.Mesh(moistureBarGeo, moistureBarMat);
+    moistureBar.position.y = 0.08; // sits on top of the base; grows upward via scale
+    moistureGauge.add(moistureBar);
+
+    // Soil moisture value, 0..1 (simulated - swap this out for real sensor data if you have it)
+    let soilMoisture = 0.5;
+
+    function updateMoisture(t) {
+      // Slow, gentle oscillation to simulate moisture rising (rain/irrigation)
+      // and falling (evaporation/uptake) over time. Replace with real data as needed.
+      soilMoisture = 0.5 + Math.sin(t * 0.12) * 0.35 + Math.sin(t * 0.05) * 0.1;
+      soilMoisture = Math.min(1, Math.max(0.05, soilMoisture));
+
+      const barHeight = Math.max(0.05, soilMoisture * gaugeMaxHeight);
+      moistureBar.scale.y = barHeight;
+      moistureBar.position.y = 0.08 + barHeight / 2;
+
+      // Color shifts from pale (dry) to deep blue (saturated)
+      const dryColor = new THREE.Color(0x9fd0ff);
+      const wetColor = new THREE.Color(0x1155dd);
+      moistureBar.material.color.copy(dryColor).lerp(wetColor, soilMoisture);
+
+      // Reflect it in the HUD water reading too (mm of soil water, illustrative scale)
+      const waterEl = document.getElementById('waterText');
+      if (waterEl) waterEl.textContent = `${Math.round(soilMoisture * 60)} mm`;
+    }
+
+    // ---------- Animation ----------
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const t = clock.getElapsedTime();
+
+      // Sun moves slowly across the sky
+      // Azimuth sweep across x (with slight z), elevation arc via sin.
+      const day = t * 0.03; // speed of the sun across the sky (adjust as desired)
+      const az = day * Math.PI * 2; // 0..2π
+
+      // Distance from scene center grows slowly over time, capped so it
+      // never leaves the camera's far clipping plane (500 units).
+      const sunDistance = Math.min(sunOrbitRadius + t * sunRecedeSpeed, sunMaxDistance);
+
+      // Position on a simple arc, using the receding distance
+      const sunWorldX = Math.cos(az) * sunDistance;
+      const sunWorldY = sunCenter.y + Math.sin(az) * (sunMaxY - sunMinY) / 2 + (sunMaxY + sunMinY) / 2 - (sunMaxY - sunMinY) / 2;
+      const sunWorldZ = sunZ + Math.sin(az) * (sunDistance / sunOrbitRadius) * 0.5;
+
+      // Update visual sun + glow
+      sunGroup.position.set(sunWorldX, sunWorldY, sunWorldZ);
+      sunGroup.rotation.y = az;
+
+      // As the sun gets farther away it should look smaller and dimmer,
+      // just like a real light source receding into the distance.
+      const recedeProgress = (sunDistance - sunOrbitRadius) / (sunMaxDistance - sunOrbitRadius);
+      const sunScale = Math.max(1 - recedeProgress * 0.85, 0.15);
+      sunGroup.scale.setScalar(sunScale);
+
+      // Animate clouds
+      animateClouds(t);
+
+      // Update the soil moisture gauge (blue bar height/color + HUD reading)
+      updateMoisture(t);
+
+      // Light follows sun position, fading gently as it recedes
+      sunLight.position.copy(sunGroup.position);
+      sunLight.intensity = 1.1 * Math.max(1 - recedeProgress * 0.6, 0.35);
+
+
+      // Gentle plant sway placeholder (optional, very subtle)
+      for (const plant of plants) {
+        plant.rotation.y = Math.sin(t * 0.6) * 0.03;
+      }
+
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // ---------- Resize ----------
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    console.log('[3D-farm] scene initialized');
+  </script>
+</body>
+</html>

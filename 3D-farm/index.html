@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Farm — Crop Simulation</title>
+
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #87ceeb;
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+
+  #scene-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  #stats-overlay {
+    position: absolute;
+    bottom: 20px;
+    left: 20px;
+    padding: 14px 20px;
+    background: rgba(10, 20, 14, 0.7);
+    border: 1px solid rgba(120, 200, 140, 0.35);
+    border-radius: 8px;
+    color: #eafff0;
+    font-size: 15px;
+    letter-spacing: 0.3px;
+    backdrop-filter: blur(4px);
+    min-width: 260px;
+    max-width: 340px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  #stats-overlay .stats-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 0;
+  }
+
+  #stats-overlay .label {
+    color: #8fd6a3;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+  }
+
+  #stats-overlay .value {
+    font-size: 16px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  #stats-overlay .divider {
+    color: #4a6b53;
+    margin: 0 8px;
+  }
+
+  #controls {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    display: flex;
+    gap: 10px;
+  }
+
+  .strategy-btn {
+    padding: 10px 18px;
+    background: rgba(10, 20, 14, 0.7);
+    border: 1px solid rgba(120, 200, 140, 0.35);
+    border-radius: 6px;
+    color: #eafff0;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.1s ease;
+    backdrop-filter: blur(4px);
+  }
+
+  .strategy-btn:hover { background: rgba(46, 90, 58, 0.85); }
+  .strategy-btn:active { transform: translateY(1px); }
+  .strategy-btn.active { background: #2e8b57; border-color: #4fd383; }
+
+  #status-banner {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    padding: 10px 16px;
+    border-radius: 6px;
+    font-size: 13px;
+    color: #eafff0;
+    background: rgba(10, 20, 14, 0.72);
+    border: 1px solid rgba(120, 200, 140, 0.35);
+    display: none;
+  }
+  #status-banner.loading { display: block; }
+  #status-banner.error {
+    display: block;
+    background: rgba(90, 20, 20, 0.85);
+    border-color: rgba(220, 100, 100, 0.5);
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+  <div id="scene-container"></div>
+
+  <div id="controls">
+    <button class="strategy-btn" data-strategy="stress">Stress</button>
+    <button class="strategy-btn" data-strategy="full">Full</button>
+    <button class="strategy-btn active" data-strategy="smart">Smart</button>
+    
+    <!-- NEW BUTTON TO GO TO GRAPHS -->
+    <a href="https://crop-simulation-alokikmittal.streamlit.app/" target="_blank" 
+       style="
+           padding: 10px 18px;
+           background: rgba(124, 58, 237, 0.85);
+           border: 1px solid rgba(167, 139, 250, 0.6);
+           border-radius: 6px;
+           color: #fff;
+           font-size: 14px;
+           text-decoration: none;
+           cursor: pointer;
+           transition: background 0.15s ease;
+           backdrop-filter: blur(4px);
+           display: inline-flex;
+           align-items: center;
+           gap: 6px;
+       "
+       onmouseover="this.style.background='rgba(124, 58, 237, 1)'"
+       onmouseout="this.style.background='rgba(124, 58, 237, 0.85)'"
+    >
+        📊 View Graphs
+    </a>
+</div>
+
+  <div id="status-banner"></div>
+
+  <div id="stats-overlay">
+    <div class="label">Simulation Results</div>
+    <div class="stats-row">
+      <span class="value" id="yield-value">Yield: — kg/ha</span>
+      <span class="divider">|</span>
+      <span class="value" id="water-value">Water: — mm</span>
+      <span class="divider">|</span>
+      <span class="value" id="efficiency-value">Efficiency: — kg/ha/mm</span>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "three";
+    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+    // =================================================================
+    // Config
+    // =================================================================
+    const API_BASE = "http://localhost:5000";
+
+    const YIELD_MIN = 0, YIELD_MAX = 12000;
+    const PLANT_HEIGHT_MIN = 0.1, PLANT_HEIGHT_MAX = 2.0;
+    const WATER_MIN = 0, WATER_MAX = 200;
+
+    const ROWS = 6;          // number of crop rows
+    const PLANTS_PER_ROW = 8; // plants along each row
+    const ROW_SPACING = 1.4;
+    const PLANT_SPACING = 0.9;
+
+    // =================================================================
+    // Scene / camera / renderer
+    // =================================================================
+    const container = document.getElementById("scene-container");
+
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(
+      55, window.innerWidth / window.innerHeight, 0.1, 500
+    );
+    camera.position.set(9, 6, 12);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 1, 0);
+    controls.minDistance = 4;
+    controls.maxDistance = 40;
+    controls.maxPolarAngle = Math.PI * 0.49; // don't let camera go below ground
+
+    // =================================================================
+    // Sky dome (gradient shader, horizon-to-zenith)
+    // =================================================================
+    const skyGeo = new THREE.SphereGeometry(200, 32, 32);
+    const skyMat = new THREE.ShaderMaterial({
+      uniforms: {
+        topColor: { value: new THREE.Color(0x3a7bd5) },
+        bottomColor: { value: new THREE.Color(0xbfe4ff) },
+        offset: { value: 20 },
+        exponent: { value: 0.7 },
+      },
+      vertexShader: `
+        varying vec3 vWorldPosition;
+        void main() {
+          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+          vWorldPosition = worldPosition.xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 bottomColor;
+        uniform float offset;
+        uniform float exponent;
+        varying vec3 vWorldPosition;
+        void main() {
+          float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+          gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+        }
+      `,
+      side: THREE.BackSide,
+    });
+    const sky = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(sky);
+
+    scene.fog = new THREE.Fog(0xbfe4ff, 40, 160);
+
+    // =================================================================
+    // Sun: visible glowing sphere + directional light, animated along an arc
+    // =================================================================
+    const sunGroup = new THREE.Group();
+    scene.add(sunGroup);
+
+    const sunGeo = new THREE.SphereGeometry(2.2, 24, 24);
+    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0 });
+    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+    sunGroup.add(sunMesh);
+
+    const sunGlow = new THREE.PointLight(0xfff2b0, 0.6, 60);
+    sunGroup.add(sunGlow);
+
+    const sunLight = new THREE.DirectionalLight(0xfff2d0, 1.3);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.left = -20;
+    sunLight.shadow.camera.right = 20;
+    sunLight.shadow.camera.top = 20;
+    sunLight.shadow.camera.bottom = -20;
+    sunLight.shadow.camera.far = 120;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+
+    const hemiLight = new THREE.HemisphereLight(0xcfe8ff, 0x3a2b1e, 0.6);
+    scene.add(hemiLight);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.35);
+    scene.add(ambientLight);
+
+    const SUN_ORBIT_RADIUS = 80;
+    const SUN_CYCLE_SECONDS = 60; // full day cycle duration
+
+    function updateSun(elapsedSeconds) {
+      const t = (elapsedSeconds % SUN_CYCLE_SECONDS) / SUN_CYCLE_SECONDS; // 0..1
+      const angle = t * Math.PI * 2; // full circle: rises, arcs over, "moves away" below horizon
+
+      const x = Math.cos(angle) * SUN_ORBIT_RADIUS;
+      const y = Math.sin(angle) * SUN_ORBIT_RADIUS;
+      const z = 20;
+
+      sunGroup.position.set(x, y, z);
+      sunLight.position.set(x, Math.max(y, 2), z);
+      sunLight.target.position.set(0, 1, 0);
+
+      // Fade light intensity as the sun dips toward / below the horizon
+      const daylight = THREE.MathUtils.clamp(y / SUN_ORBIT_RADIUS, 0.05, 1);
+      sunLight.intensity = 0.2 + daylight * 1.3;
+      hemiLight.intensity = 0.25 + daylight * 0.45;
+      sunGlow.intensity = 0.2 + daylight * 0.6;
+
+      // Tint sky darker as the sun goes down / away
+      skyMat.uniforms.topColor.value.setRGB(
+        0.22 + daylight * 0.02,
+        0.35 + daylight * 0.13,
+        0.55 + daylight * 0.28
+      );
+      skyMat.uniforms.bottomColor.value.setRGB(
+        0.55 + daylight * 0.2,
+        0.72 + daylight * 0.16,
+        0.85 + daylight * 0.1
+      );
+    }
+
+    // =================================================================
+    // Clouds: soft low-poly clusters drifting across the sky
+    // =================================================================
+    const cloudGroup = new THREE.Group();
+    scene.add(cloudGroup);
+
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 1,
+      transparent: true,
+      opacity: 0.85,
+    });
+
+    function createCloud() {
+      const cluster = new THREE.Group();
+      const puffCount = 4 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < puffCount; i++) {
+        const radius = 1.2 + Math.random() * 1.3;
+        const puffGeo = new THREE.SphereGeometry(radius, 8, 8);
+        const puff = new THREE.Mesh(puffGeo, cloudMat);
+        puff.position.set(
+          (Math.random() - 0.5) * 4,
+          (Math.random() - 0.5) * 0.8,
+          (Math.random() - 0.5) * 2
+        );
+        puff.scale.y = 0.6;
+        cluster.add(puff);
+      }
+      return cluster;
+    }
+
+    const CLOUD_COUNT = 8;
+    const clouds = [];
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const cloud = createCloud();
+      cloud.position.set(
+        (Math.random() - 0.5) * 140,
+        22 + Math.random() * 10,
+        -30 + Math.random() * 90
+      );
+      cloud.userData.speed = 0.3 + Math.random() * 0.5;
+      cloudGroup.add(cloud);
+      clouds.push(cloud);
+    }
+
+    const CLOUD_BOUND = 90;
+    function updateClouds(delta) {
+      clouds.forEach((cloud) => {
+        cloud.position.x += cloud.userData.speed * delta;
+        if (cloud.position.x > CLOUD_BOUND) {
+          cloud.position.x = -CLOUD_BOUND;
+        }
+      });
+    }
+
+    // =================================================================
+    // Ground: multiple soil rows with a grass strip on top of each,
+    // separated by narrow dirt paths.
+    // =================================================================
+    const fieldGroup = new THREE.Group();
+    scene.add(fieldGroup);
+
+    // Large base soil slab beneath everything
+    const baseSoilGeo = new THREE.BoxGeometry(ROWS * ROW_SPACING + 4, 0.6, PLANTS_PER_ROW * PLANT_SPACING + 4);
+    const baseSoilMat = new THREE.MeshStandardMaterial({ color: 0x5b4630, roughness: 1 });
+    const baseSoil = new THREE.Mesh(baseSoilGeo, baseSoilMat);
+    baseSoil.position.y = -0.3;
+    baseSoil.receiveShadow = true;
+    baseSoil.castShadow = true;
+    fieldGroup.add(baseSoil);
+
+    const soilMat = new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1 });
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x5fae4b, roughness: 0.9 });
+
+    const rowLength = PLANTS_PER_ROW * PLANT_SPACING;
+    const fieldWidth = ROWS * ROW_SPACING;
+
+    for (let r = 0; r < ROWS; r++) {
+      const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
+
+      // Raised soil ridge for this row
+      const ridgeGeo = new THREE.BoxGeometry(ROW_SPACING * 0.8, 0.25, rowLength);
+      const ridge = new THREE.Mesh(ridgeGeo, soilMat);
+      ridge.position.set(rowX, 0.125, 0);
+      ridge.receiveShadow = true;
+      ridge.castShadow = true;
+      fieldGroup.add(ridge);
+
+      // Thin grass strip on top of the ridge
+      const grassGeo = new THREE.BoxGeometry(ROW_SPACING * 0.7, 0.06, rowLength);
+      const grass = new THREE.Mesh(grassGeo, grassMat);
+      grass.position.set(rowX, 0.28, 0);
+      grass.receiveShadow = true;
+      grass.castShadow = true;
+      fieldGroup.add(grass);
+    }
+
+    // =================================================================
+    // Plants: stem + canopy, instanced across every row/position.
+    // All instances scale together to reflect simulation yield, but
+    // grid positions stay fixed (only each plant's own scale changes).
+    // =================================================================
+    const stemGeo = new THREE.CylinderGeometry(0.045, 0.065, 1.0, 10);
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 0.8 });
+
+    const leafGeo = new THREE.SphereGeometry(0.24, 10, 10);
+    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x74c464, roughness: 0.6 });
+
+    const leafOffsets = [
+      [0, 0.1, 0],
+      [0.2, -0.02, 0.05],
+      [-0.2, -0.02, -0.05],
+      [0.05, -0.05, 0.2],
+      [-0.05, -0.05, -0.2],
+    ];
+
+    function createPlant() {
+      const group = new THREE.Group();
+
+      const stem = new THREE.Mesh(stemGeo, stemMat);
+      stem.position.y = 0.5;
+      stem.castShadow = true;
+      stem.receiveShadow = true;
+      group.add(stem);
+
+      const canopy = new THREE.Group();
+      canopy.position.y = 1.0;
+      leafOffsets.forEach(([x, y, z]) => {
+        const leaf = new THREE.Mesh(leafGeo, canopyMat);
+        leaf.position.set(x, y, z);
+        leaf.castShadow = true;
+        leaf.receiveShadow = true;
+        canopy.add(leaf);
+      });
+      group.add(canopy);
+
+      return group;
+    }
+
+    const plantInstances = [];
+
+    for (let r = 0; r < ROWS; r++) {
+      const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
+      for (let p = 0; p < PLANTS_PER_ROW; p++) {
+        const posZ = (p - (PLANTS_PER_ROW - 1) / 2) * PLANT_SPACING;
+        const plant = createPlant();
+        // small natural jitter in position and starting scale so the field
+        // doesn't look perfectly uniform
+        plant.position.set(
+          rowX + (Math.random() - 0.5) * 0.08,
+          0.31,
+          posZ + (Math.random() - 0.5) * 0.15
+        );
+        plant.userData.variation = 0.9 + Math.random() * 0.2;
+        plant.scale.set(0.01, 0.01, 0.01); // start tiny until first data arrives
+        fieldGroup.add(plant);
+        plantInstances.push(plant);
+      }
+    }
+
+    // =================================================================
+    // Soil moisture indicator: blue column beside the field
+    // =================================================================
+    const MOISTURE_BAR_MAX_HEIGHT = 2.4;
+    const moistureGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 24);
+    const moistureMat = new THREE.MeshStandardMaterial({
+      color: 0x3aa0d8,
+      roughness: 0.3,
+      metalness: 0.1,
+      emissive: 0x0a2f45,
+      emissiveIntensity: 0.3,
+    });
+    const moistureBar = new THREE.Mesh(moistureGeo, moistureMat);
+    moistureBar.position.set(fieldWidth / 2 + 1.4, 0, 0);
+    moistureBar.castShadow = true;
+    moistureBar.receiveShadow = true;
+    scene.add(moistureBar);
+
+    const wellGeo = new THREE.CylinderGeometry(0.25, 0.25, MOISTURE_BAR_MAX_HEIGHT, 24, 1, true);
+    const wellMat = new THREE.MeshBasicMaterial({
+      color: 0x3aa0d8, transparent: true, opacity: 0.12, side: THREE.DoubleSide,
+    });
+    const well = new THREE.Mesh(wellGeo, wellMat);
+    well.position.set(fieldWidth / 2 + 1.4, MOISTURE_BAR_MAX_HEIGHT / 2, 0);
+    scene.add(well);
+
+    // =================================================================
+    // Helpers
+    // =================================================================
+    function clamp(value, min, max) {
+      return Math.max(min, Math.min(max, value));
+    }
+
+    function mapRange(value, inMin, inMax, outMin, outMax) {
+      const t = clamp((value - inMin) / (inMax - inMin), 0, 1);
+      return outMin + t * (outMax - outMin);
+    }
+
+    // =================================================================
+    // Rain particles: streaks that fall over the field while irrigation
+    // water is being applied for the current run.
+    // =================================================================
+    const RAIN_COUNT = 500;
+    const RAIN_TOP_Y = 14;
+    const RAIN_BOTTOM_Y = 0.3;
+    const RAIN_STREAK_LENGTH = 0.5;
+    const RAIN_FALL_SPEED = 14;
+
+    const rainAreaX = fieldWidth / 2 + 1;
+    const rainAreaZ = rowLength / 2 + 1;
+
+    const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3); // 2 verts per streak
+    const rainSpeeds = new Float32Array(RAIN_COUNT);
+
+    function resetRainDrop(i, randomizeHeight) {
+      const x = (Math.random() - 0.5) * 2 * rainAreaX;
+      const z = (Math.random() - 0.5) * 2 * rainAreaZ;
+      const topY = randomizeHeight ? RAIN_BOTTOM_Y + Math.random() * (RAIN_TOP_Y - RAIN_BOTTOM_Y) : RAIN_TOP_Y;
+
+      const base = i * 6; // 2 verts * 3 components
+      rainPositions[base] = x;
+      rainPositions[base + 1] = topY;
+      rainPositions[base + 2] = z;
+      rainPositions[base + 3] = x;
+      rainPositions[base + 4] = topY - RAIN_STREAK_LENGTH;
+      rainPositions[base + 5] = z;
+
+      rainSpeeds[i] = RAIN_FALL_SPEED * (0.85 + Math.random() * 0.3);
+    }
+
+    for (let i = 0; i < RAIN_COUNT; i++) {
+      resetRainDrop(i, true);
+    }
+
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute("position", new THREE.BufferAttribute(rainPositions, 3));
+
+    const rainMat = new THREE.LineBasicMaterial({
+      color: 0x9fd8ff,
+      transparent: true,
+      opacity: 0.55,
+    });
+
+    const rain = new THREE.LineSegments(rainGeo, rainMat);
+    rain.visible = false;
+    scene.add(rain);
+
+    let rainAnimation = null; // { startTime, duration }
+
+    function startRain(durationSeconds) {
+      rainAnimation = {
+        startTime: clock.getElapsedTime(),
+        duration: durationSeconds,
+      };
+      rain.visible = true;
+    }
+
+    function updateRain(elapsedSeconds, delta) {
+      if (!rainAnimation) {
+        rain.visible = false;
+        return;
+      }
+
+      const t = (elapsedSeconds - rainAnimation.startTime) / rainAnimation.duration;
+      if (t >= 1) {
+        rainAnimation = null;
+        rain.visible = false;
+        return;
+      }
+
+      const positions = rainGeo.attributes.position.array;
+
+      for (let i = 0; i < RAIN_COUNT; i++) {
+        const base = i * 6;
+        const fall = rainSpeeds[i] * delta;
+        positions[base + 1] -= fall;
+        positions[base + 4] -= fall;
+
+        if (positions[base + 1] < RAIN_BOTTOM_Y) {
+          resetRainDrop(i, false);
+        }
+      }
+
+      rainGeo.attributes.position.needsUpdate = true;
+    }
+
+    // =================================================================
+    // Growth animation: plants grow day-by-day following the biomass
+    // "history" array returned by the API, ending exactly at the height
+    // that corresponds to the run's final yield.
+    // =================================================================
+    const GROWTH_DURATION_SECONDS = 6; // how long the full history plays out over
+
+    let growthAnimation = null; // { startTime, duration, ratios, finalHeight, finalWidthScale }
+
+    function startPlantGrowth(history, yieldValue) {
+      const finalHeight = mapRange(yieldValue, YIELD_MIN, YIELD_MAX, PLANT_HEIGHT_MIN, PLANT_HEIGHT_MAX);
+      const finalWidthScale = clamp(finalHeight / PLANT_HEIGHT_MAX, 0.35, 1.2);
+
+      // Fall back to an instant, non-animated final height if we don't have
+      // a usable history array (e.g. empty or a single point).
+      if (!Array.isArray(history) || history.length < 2) {
+        growthAnimation = null;
+        setPlantHeight(finalHeight, finalWidthScale);
+        return;
+      }
+
+      // Normalize history relative to its own last value so the animation
+      // ends precisely at finalHeight, regardless of the raw biomass units.
+      const lastValue = history[history.length - 1];
+      const historyMax = Math.max(...history);
+      const referenceValue = lastValue > 0 ? lastValue : (historyMax > 0 ? historyMax : 1);
+
+      const ratios = history.map((value) => Math.max(value, 0) / referenceValue);
+
+      growthAnimation = {
+        startTime: clock.getElapsedTime(),
+        duration: GROWTH_DURATION_SECONDS,
+        ratios,
+        finalHeight,
+        finalWidthScale,
+      };
+    }
+
+    function setPlantHeight(height, widthScale) {
+      plantInstances.forEach((plant) => {
+        const variation = plant.userData.variation;
+        plant.scale.set(
+          widthScale * variation,
+          Math.max(height, 0.01) * variation,
+          widthScale * variation
+        );
+      });
+    }
+
+    function updatePlantGrowth(elapsedSeconds) {
+      if (!growthAnimation) return;
+
+      const { startTime, duration, ratios, finalHeight, finalWidthScale } = growthAnimation;
+      const t = clamp((elapsedSeconds - startTime) / duration, 0, 1);
+
+      const dayFloat = t * (ratios.length - 1);
+      const i0 = Math.floor(dayFloat);
+      const i1 = Math.min(i0 + 1, ratios.length - 1);
+      const frac = dayFloat - i0;
+
+      const ratio = THREE.MathUtils.lerp(ratios[i0], ratios[i1], frac);
+      const height = finalHeight * ratio;
+
+      setPlantHeight(height, finalWidthScale);
+
+      if (t >= 1) {
+        growthAnimation = null; // animation complete, settle at final height
+      }
+    }
+
+    let moistureCurrentHeight = 0.05;
+    let moistureTargetHeight = 0.05;
+
+    function setMoistureTarget(waterValue) {
+      moistureTargetHeight = mapRange(waterValue, WATER_MIN, WATER_MAX, 0.05, MOISTURE_BAR_MAX_HEIGHT);
+    }
+
+    function updateMoistureBar(delta) {
+      // Smoothly ease the bar toward its target height instead of snapping,
+      // so the rise/fall visually reflects the change in soil water.
+      moistureCurrentHeight = THREE.MathUtils.damp(moistureCurrentHeight, moistureTargetHeight, 4, delta);
+      moistureBar.scale.y = moistureCurrentHeight;
+      moistureBar.position.y = moistureCurrentHeight / 2;
+    }
+
+    function updateStatsOverlay(yieldValue, waterValue) {
+      document.getElementById("yield-value").textContent =
+        `Yield: ${Number(yieldValue).toFixed(2)} kg/ha`;
+      document.getElementById("water-value").textContent =
+        `Water: ${Number(waterValue).toFixed(2)} mm`;
+
+      // Water-use efficiency: how much yield was produced per mm of water applied.
+      const efficiencyText =
+        waterValue > 0
+          ? `${(yieldValue / waterValue).toFixed(2)} kg/ha/mm`
+          : "N/A (no water applied)";
+      document.getElementById("efficiency-value").textContent =
+        `Efficiency: ${efficiencyText}`;
+    }
+
+    // =================================================================
+    // Status banner
+    // =================================================================
+    const banner = document.getElementById("status-banner");
+
+    function showLoading(message) {
+      banner.textContent = message;
+      banner.className = "loading";
+    }
+    function showError(message) {
+      banner.textContent = message;
+      banner.className = "error";
+    }
+    function hideBanner() {
+      banner.className = "";
+      banner.textContent = "";
+    }
+
+    // =================================================================
+    // Fetch simulation results from the Flask server
+    // =================================================================
+    async function runSimulation(strategy) {
+      showLoading(`Running "${strategy}" simulation...`);
+
+      const url = `${API_BASE}/run?${new URLSearchParams({ strategy }).toString()}`;
+
+      try {
+        const response = await fetch(url);
+
+        if (!response.ok) {
+          const errBody = await response.json().catch(() => ({}));
+          throw new Error(errBody.error || `Server responded with ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        if (typeof data.yield !== "number" || typeof data.water !== "number") {
+          throw new Error("Malformed response from server");
+        }
+
+        startPlantGrowth(data.history, data.yield);
+        setMoistureTarget(data.water);
+        updateStatsOverlay(data.yield, data.water);
+        hideBanner();
+
+        // Irrigation was applied for this run (water > 0) — show rain
+        // falling over the field for a few seconds to visualize it.
+        if (data.water > 0) {
+          const rainDuration = mapRange(data.water, WATER_MIN, WATER_MAX, 1.5, 4.5);
+          startRain(rainDuration);
+        }
+      } catch (err) {
+        console.error("Simulation request failed:", err);
+        showError(`Could not reach simulation server (${err.message}). Is server.py running on port 5000?`);
+      }
+    }
+
+    // =================================================================
+    // Strategy buttons
+    // =================================================================
+    const buttons = document.querySelectorAll(".strategy-btn");
+    buttons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        buttons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        runSimulation(btn.dataset.strategy);
+      });
+    });
+
+    // Initial load
+    runSimulation("smart");
+
+    // =================================================================
+    // Resize handling
+    // =================================================================
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =================================================================
+    // Render loop
+    // =================================================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = clock.getDelta();
+      const elapsed = clock.getElapsedTime();
+
+      updateSun(elapsed);
+      updateClouds(delta);
+      updatePlantGrowth(elapsed);
+      updateRain(elapsed, delta);
+      updateMoistureBar(delta);
+      controls.update();
+
+      renderer.render(scene, camera);
+    }
+    // =================================================================
+// Button to open the Streamlit Dashboard
+// =================================================================
+document.getElementById("gotoDashboard").addEventListener("click", () => {
+    // CHANGE THIS URL to your actual Streamlit URL
+    const dashboardUrl = "http://localhost:8501"; // Option A (Local)
+    // const dashboardUrl = "https://alokik-meets-crop-simulation-app.streamlit.app"; // Option B (Deployed)
+    
+    window.open(dashboardUrl, "_blank"); // Opens in new tab
+    // window.location.href = dashboardUrl; // Opens in same tab (use this if you prefer)
+});
+animate();
+  </script>
+</body>
+</html>
