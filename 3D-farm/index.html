@@ -1,597 +1,579 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>3D Farm — Crop Simulation</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Farm — Crop Simulation</title>
 
-<style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    background: #87ceeb;
-    font-family: 'Segoe UI', Roboto, Arial, sans-serif;
-  }
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #87ceeb;
+            font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+        }
+        #scene-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #stats-overlay {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            padding: 14px 20px;
+            background: rgba(10, 20, 14, 0.7);
+            border: 1px solid rgba(120, 200, 140, 0.35);
+            border-radius: 8px;
+            color: #eafff0;
+            font-size: 15px;
+            backdrop-filter: blur(4px);
+            min-width: 260px;
+            z-index: 10;
+        }
+        #stats-overlay .label {
+            color: #8fd6a3;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            margin-bottom: 4px;
+        }
+        #stats-overlay .value { font-size: 17px; font-weight: 600; }
+        #stats-overlay .divider { color: #4a6b53; margin: 0 8px; }
 
-  #scene-container {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-  }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            z-index: 10;
+        }
+        .strategy-btn {
+            padding: 10px 18px;
+            background: rgba(10, 20, 14, 0.7);
+            border: 1px solid rgba(120, 200, 140, 0.35);
+            border-radius: 6px;
+            color: #eafff0;
+            font-size: 14px;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+        }
+        .strategy-btn:hover { background: rgba(46, 90, 58, 0.85); }
+        .strategy-btn:active { transform: translateY(1px); }
+        .strategy-btn.active { background: #2e8b57; border-color: #4fd383; }
 
-  #stats-overlay {
-    position: absolute;
-    bottom: 20px;
-    left: 20px;
-    padding: 14px 20px;
-    background: rgba(10, 20, 14, 0.7);
-    border: 1px solid rgba(120, 200, 140, 0.35);
-    border-radius: 8px;
-    color: #eafff0;
-    font-size: 15px;
-    letter-spacing: 0.3px;
-    backdrop-filter: blur(4px);
-    min-width: 260px;
-    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
-  }
+        #status-banner {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            padding: 10px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #eafff0;
+            background: rgba(10, 20, 14, 0.72);
+            border: 1px solid rgba(120, 200, 140, 0.35);
+            display: none;
+            z-index: 10;
+        }
+        #status-banner.loading { display: block; }
+        #status-banner.error { display: block; background: rgba(90, 20, 20, 0.85); border-color: rgba(220, 100, 100, 0.5); }
 
-  #stats-overlay .label {
-    color: #8fd6a3;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 1.5px;
-    margin-bottom: 4px;
-  }
-
-  #stats-overlay .value {
-    font-size: 17px;
-    font-weight: 600;
-  }
-
-  #stats-overlay .divider {
-    color: #4a6b53;
-    margin: 0 8px;
-  }
-
-  #controls {
-    position: absolute;
-    top: 20px;
-    left: 20px;
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .strategy-btn {
-    padding: 10px 18px;
-    background: rgba(10, 20, 14, 0.7);
-    border: 1px solid rgba(120, 200, 140, 0.35);
-    border-radius: 6px;
-    color: #eafff0;
-    font-size: 14px;
-    cursor: pointer;
-    transition: background 0.15s ease, transform 0.1s ease;
-    backdrop-filter: blur(4px);
-  }
-
-  .strategy-btn:hover { background: rgba(46, 90, 58, 0.85); }
-  .strategy-btn:active { transform: translateY(1px); }
-  .strategy-btn.active { background: #2e8b57; border-color: #4fd383; }
-
-  #status-banner {
-    position: absolute;
-    top: 20px;
-    right: 20px;
-    padding: 10px 16px;
-    border-radius: 6px;
-    font-size: 13px;
-    color: #eafff0;
-    background: rgba(10, 20, 14, 0.72);
-    border: 1px solid rgba(120, 200, 140, 0.35);
-    display: none;
-  }
-  #status-banner.loading { display: block; }
-  #status-banner.error {
-    display: block;
-    background: rgba(90, 20, 20, 0.85);
-    border-color: rgba(220, 100, 100, 0.5);
-  }
-</style>
-
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.163.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.163.0/examples/jsm/"
-  }
-}
-</script>
+        #gotoDashboard {
+            background: #7c3aed;
+            border: none;
+            color: white;
+            font-weight: bold;
+            padding: 10px 18px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-left: 15px;
+        }
+        #gotoDashboard:hover { background: #6d28d9; }
+    </style>
 </head>
-
 <body>
-  <div id="scene-container"></div>
 
-  <div id="controls">
-    <button class="strategy-btn" data-strategy="stress">Stress</button>
-    <button class="strategy-btn" data-strategy="full">Full</button>
-    <button class="strategy-btn active" data-strategy="smart">Smart</button>
-    <button id="gotoDashboard" style="background: #7c3aed; border-color: #a78bfa; margin-left: 15px; padding: 10px 18px; border-radius: 6px; color: white; font-weight: bold; cursor: pointer; border: 1px solid;">
-      📊 View Graphs
-    </button>
-  </div>
+    <div id="scene-container"></div>
 
-  <div id="status-banner"></div>
+    <div id="controls">
+        <button class="strategy-btn" data-strategy="stress">Stress</button>
+        <button class="strategy-btn" data-strategy="full">Full</button>
+        <button class="strategy-btn active" data-strategy="smart">Smart</button>
+        <button id="gotoDashboard">📊 View Graphs</button>
+    </div>
 
-  <div id="stats-overlay">
-    <div class="label">Simulation Results</div>
-    <span class="value" id="yield-value">Yield: — kg/ha</span>
-    <span class="divider">|</span>
-    <span class="value" id="water-value">Water: — mm</span>
-  </div>
+    <div id="status-banner"></div>
 
-  <script type="module">
-    import * as THREE from "three";
-    import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+    <div id="stats-overlay">
+        <div class="label">Simulation Results</div>
+        <span class="value" id="yield-value">Yield: — kg/ha</span>
+        <span class="divider">|</span>
+        <span class="value" id="water-value">Water: — mm</span>
+    </div>
 
-    console.log("✅ Three.js loaded successfully!");
+    <!-- ===== THREE.JS USING SCRIPT TAGS (Guaranteed to work) ===== -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js">
+    </script>
 
-    // =================================================================
-    // Config
-    // =================================================================
-    const API_BASE = "http://localhost:5000";
+    <script>
+        console.log("✅ Three.js loaded via script tags");
 
-    const YIELD_MIN = 0, YIELD_MAX = 12000;
-    const PLANT_HEIGHT_MIN = 0.1, PLANT_HEIGHT_MAX = 2.0;
-    const WATER_MIN = 0, WATER_MAX = 200;
+        // =================================================================
+        // CONFIG
+        // =================================================================
+        const API_BASE = "http://localhost:5000";
 
-    const ROWS = 6;
-    const PLANTS_PER_ROW = 8;
-    const ROW_SPACING = 1.4;
-    const PLANT_SPACING = 0.9;
+        const YIELD_MIN = 0,
+            YIELD_MAX = 12000;
+        const PLANT_HEIGHT_MIN = 0.1,
+            PLANT_HEIGHT_MAX = 2.0;
+        const WATER_MIN = 0,
+            WATER_MAX = 200;
 
-    // =================================================================
-    // Scene / camera / renderer
-    // =================================================================
-    const container = document.getElementById("scene-container");
+        const ROWS = 6;
+        const PLANTS_PER_ROW = 8;
+        const ROW_SPACING = 1.4;
+        const PLANT_SPACING = 0.9;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87CEEB);
-    scene.fog = new THREE.Fog(0xbfe4ff, 40, 160);
+        // =================================================================
+        // SCENE SETUP
+        // =================================================================
+        const container = document.getElementById('scene-container');
 
-    const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
-    camera.position.set(9, 6, 12);
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0xbfe4ff, 40, 160);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
+        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 500);
+        camera.position.set(9, 6, 12);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.target.set(0, 1, 0);
-    controls.minDistance = 4;
-    controls.maxDistance = 40;
-    controls.maxPolarAngle = Math.PI * 0.49;
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        container.appendChild(renderer.domElement);
 
-    console.log("✅ Scene, camera, renderer created");
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.target.set(0, 1, 0);
+        controls.minDistance = 4;
+        controls.maxDistance = 40;
+        controls.maxPolarAngle = Math.PI * 0.49;
 
-    // =================================================================
-    // Sky
-    // =================================================================
-    const skyGeo = new THREE.SphereGeometry(200, 32, 32);
-    const skyMat = new THREE.ShaderMaterial({
-      uniforms: {
-        topColor: { value: new THREE.Color(0x3a7bd5) },
-        bottomColor: { value: new THREE.Color(0xbfe4ff) },
-        offset: { value: 20 },
-        exponent: { value: 0.7 },
-      },
-      vertexShader: `
-        varying vec3 vWorldPosition;
-        void main() {
-          vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-          vWorldPosition = worldPosition.xyz;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 topColor;
-        uniform vec3 bottomColor;
-        uniform float offset;
-        uniform float exponent;
-        varying vec3 vWorldPosition;
-        void main() {
-          float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
-          gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
-        }
-      `,
-      side: THREE.BackSide,
-    });
-    const sky = new THREE.Mesh(skyGeo, skyMat);
-    scene.add(sky);
-    console.log("✅ Sky created");
+        console.log("✅ Scene, camera, renderer, controls created");
 
-    // =================================================================
-    // Sun
-    // =================================================================
-    const sunGroup = new THREE.Group();
-    scene.add(sunGroup);
+        // =================================================================
+        // SKY
+        // =================================================================
+        const skyGeo = new THREE.SphereGeometry(200, 32, 32);
+        const skyMat = new THREE.ShaderMaterial({
+            uniforms: {
+                topColor: { value: new THREE.Color(0x3a7bd5) },
+                bottomColor: { value: new THREE.Color(0xbfe4ff) },
+                offset: { value: 20 },
+                exponent: { value: 0.7 },
+            },
+            vertexShader: `
+                varying vec3 vWorldPosition;
+                void main() {
+                    vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+                    vWorldPosition = worldPosition.xyz;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }
+            `,
+            fragmentShader: `
+                uniform vec3 topColor;
+                uniform vec3 bottomColor;
+                uniform float offset;
+                uniform float exponent;
+                varying vec3 vWorldPosition;
+                void main() {
+                    float h = normalize(vWorldPosition + vec3(0.0, offset, 0.0)).y;
+                    gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+                }
+            `,
+            side: THREE.BackSide,
+        });
+        const sky = new THREE.Mesh(skyGeo, skyMat);
+        scene.add(sky);
 
-    const sunGeo = new THREE.SphereGeometry(2.2, 24, 24);
-    const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0 });
-    const sunMesh = new THREE.Mesh(sunGeo, sunMat);
-    sunGroup.add(sunMesh);
+        console.log("✅ Sky created");
 
-    const sunLight = new THREE.DirectionalLight(0xfff2d0, 1.5);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
-    sunLight.shadow.camera.left = -20;
-    sunLight.shadow.camera.right = 20;
-    sunLight.shadow.camera.top = 20;
-    sunLight.shadow.camera.bottom = -20;
-    sunLight.shadow.camera.far = 120;
-    scene.add(sunLight);
-    scene.add(sunLight.target);
+        // =================================================================
+        // SUN
+        // =================================================================
+        const sunGroup = new THREE.Group();
+        scene.add(sunGroup);
 
-    const hemiLight = new THREE.HemisphereLight(0xcfe8ff, 0x3a2b1e, 0.7);
-    scene.add(hemiLight);
+        const sunGeo = new THREE.SphereGeometry(2.2, 24, 24);
+        const sunMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0 });
+        const sunMesh = new THREE.Mesh(sunGeo, sunMat);
+        sunGroup.add(sunMesh);
 
-    // Position sun at noon (directly overhead)
-    const SUN_ORBIT_RADIUS = 80;
-    const fixedAngle = Math.PI / 2;
-    sunGroup.position.set(
-      Math.cos(fixedAngle) * SUN_ORBIT_RADIUS,
-      Math.sin(fixedAngle) * SUN_ORBIT_RADIUS,
-      20
-    );
-    sunLight.position.set(
-      Math.cos(fixedAngle) * SUN_ORBIT_RADIUS,
-      Math.sin(fixedAngle) * SUN_ORBIT_RADIUS,
-      20
-    );
-    sunLight.target.position.set(0, 1, 0);
+        const sunLight = new THREE.DirectionalLight(0xfff2d0, 1.5);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.set(2048, 2048);
+        sunLight.shadow.camera.left = -20;
+        sunLight.shadow.camera.right = 20;
+        sunLight.shadow.camera.top = 20;
+        sunLight.shadow.camera.bottom = -20;
+        sunLight.shadow.camera.far = 120;
+        scene.add(sunLight);
+        scene.add(sunLight.target);
 
-    console.log("✅ Sun created");
+        const hemiLight = new THREE.HemisphereLight(0xcfe8ff, 0x3a2b1e, 0.7);
+        scene.add(hemiLight);
 
-    // =================================================================
-    // Clouds
-    // =================================================================
-    const cloudGroup = new THREE.Group();
-    scene.add(cloudGroup);
+        // Sun at noon
+        const SUN_RADIUS = 80;
+        sunGroup.position.set(0, SUN_RADIUS, 20);
+        sunLight.position.set(0, SUN_RADIUS, 20);
+        sunLight.target.position.set(0, 1, 0);
 
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 1,
-      transparent: true,
-      opacity: 0.85,
-    });
+        console.log("✅ Sun created");
 
-    function createCloud() {
-      const cluster = new THREE.Group();
-      const puffCount = 4 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < puffCount; i++) {
-        const radius = 1.2 + Math.random() * 1.3;
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 8), cloudMat);
-        puff.position.set(
-          (Math.random() - 0.5) * 4,
-          (Math.random() - 0.5) * 0.8,
-          (Math.random() - 0.5) * 2
-        );
-        puff.scale.y = 0.6;
-        cluster.add(puff);
-      }
-      return cluster;
-    }
+        // =================================================================
+        // CLOUDS
+        // =================================================================
+        const cloudGroup = new THREE.Group();
+        scene.add(cloudGroup);
 
-    const CLOUD_COUNT = 8;
-    const clouds = [];
-    for (let i = 0; i < CLOUD_COUNT; i++) {
-      const cloud = createCloud();
-      cloud.position.set(
-        (Math.random() - 0.5) * 140,
-        22 + Math.random() * 10,
-        -30 + Math.random() * 90
-      );
-      cloud.userData.speed = 0.3 + Math.random() * 0.5;
-      cloudGroup.add(cloud);
-      clouds.push(cloud);
-    }
-    console.log("✅ Clouds created");
+        const cloudMat = new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            roughness: 1,
+            transparent: true,
+            opacity: 0.85,
+        });
 
-    // =================================================================
-    // Ground
-    // =================================================================
-    const fieldGroup = new THREE.Group();
-    scene.add(fieldGroup);
-
-    // Base soil
-    const baseSoilGeo = new THREE.BoxGeometry(ROWS * ROW_SPACING + 4, 0.6, PLANTS_PER_ROW * PLANT_SPACING + 4);
-    const baseSoilMat = new THREE.MeshStandardMaterial({ color: 0x5b4630, roughness: 1 });
-    const baseSoil = new THREE.Mesh(baseSoilGeo, baseSoilMat);
-    baseSoil.position.y = -0.3;
-    baseSoil.receiveShadow = true;
-    fieldGroup.add(baseSoil);
-
-    const soilMat = new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1 });
-    const grassMat = new THREE.MeshStandardMaterial({ color: 0x5fae4b, roughness: 0.9 });
-
-    const rowLength = PLANTS_PER_ROW * PLANT_SPACING;
-
-    for (let r = 0; r < ROWS; r++) {
-      const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
-
-      const ridge = new THREE.Mesh(
-        new THREE.BoxGeometry(ROW_SPACING * 0.8, 0.25, rowLength),
-        soilMat
-      );
-      ridge.position.set(rowX, 0.125, 0);
-      ridge.receiveShadow = true;
-      ridge.castShadow = true;
-      fieldGroup.add(ridge);
-
-      const grass = new THREE.Mesh(
-        new THREE.BoxGeometry(ROW_SPACING * 0.7, 0.06, rowLength),
-        grassMat
-      );
-      grass.position.set(rowX, 0.28, 0);
-      grass.receiveShadow = true;
-      fieldGroup.add(grass);
-    }
-
-    // Grid overlay
-    const grid = new THREE.GridHelper(10, 10, 0x4ade80, 0x1a3a1a);
-    grid.position.y = 0.01;
-    scene.add(grid);
-
-    console.log("✅ Ground created");
-
-    // =================================================================
-    // Plants
-    // =================================================================
-    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 0.8 });
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0x74c464, roughness: 0.6 });
-
-    const stemGeo = new THREE.CylinderGeometry(0.045, 0.065, 1.0, 10);
-    const leafGeo = new THREE.SphereGeometry(0.24, 10, 10);
-
-    const leafOffsets = [
-      [0, 0.1, 0],
-      [0.2, -0.02, 0.05],
-      [-0.2, -0.02, -0.05],
-      [0.05, -0.05, 0.2],
-      [-0.05, -0.05, -0.2],
-    ];
-
-    function createPlant() {
-      const group = new THREE.Group();
-
-      const stem = new THREE.Mesh(stemGeo, stemMat);
-      stem.position.y = 0.5;
-      stem.castShadow = true;
-      group.add(stem);
-
-      const canopy = new THREE.Group();
-      canopy.position.y = 1.0;
-      leafOffsets.forEach(([x, y, z]) => {
-        const leaf = new THREE.Mesh(leafGeo, canopyMat);
-        leaf.position.set(x, y, z);
-        leaf.castShadow = true;
-        canopy.add(leaf);
-      });
-      group.add(canopy);
-
-      return group;
-    }
-
-    const plantInstances = [];
-
-    for (let r = 0; r < ROWS; r++) {
-      const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
-      for (let p = 0; p < PLANTS_PER_ROW; p++) {
-        const posZ = (p - (PLANTS_PER_ROW - 1) / 2) * PLANT_SPACING;
-        const plant = createPlant();
-        plant.position.set(
-          rowX + (Math.random() - 0.5) * 0.08,
-          0.31,
-          posZ + (Math.random() - 0.5) * 0.15
-        );
-        plant.userData.variation = 0.9 + Math.random() * 0.2;
-        plant.scale.set(0.01, 0.01, 0.01);
-        fieldGroup.add(plant);
-        plantInstances.push(plant);
-      }
-    }
-    console.log(`✅ ${plantInstances.length} plants created`);
-
-    // =================================================================
-    // Soil moisture bar
-    // =================================================================
-    const MOISTURE_BAR_MAX_HEIGHT = 2.4;
-    const moistureGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 24);
-    const moistureMat = new THREE.MeshStandardMaterial({
-      color: 0x3aa0d8,
-      roughness: 0.3,
-      metalness: 0.1,
-      emissive: 0x0a2f45,
-      emissiveIntensity: 0.3,
-    });
-    const moistureBar = new THREE.Mesh(moistureGeo, moistureMat);
-    const fieldWidth = ROWS * ROW_SPACING;
-    moistureBar.position.set(fieldWidth / 2 + 1.4, 0, 0);
-    moistureBar.castShadow = true;
-    scene.add(moistureBar);
-
-    const wellGeo = new THREE.CylinderGeometry(0.25, 0.25, MOISTURE_BAR_MAX_HEIGHT, 24, 1, true);
-    const wellMat = new THREE.MeshBasicMaterial({
-      color: 0x3aa0d8, transparent: true, opacity: 0.12, side: THREE.DoubleSide,
-    });
-    const well = new THREE.Mesh(wellGeo, wellMat);
-    well.position.set(fieldWidth / 2 + 1.4, MOISTURE_BAR_MAX_HEIGHT / 2, 0);
-    scene.add(well);
-
-    console.log("✅ Moisture bar created");
-
-    // =================================================================
-    // Helpers
-    // =================================================================
-    function clamp(value, min, max) {
-      return Math.max(min, Math.min(max, value));
-    }
-
-    function mapRange(value, inMin, inMax, outMin, outMax) {
-      const t = clamp((value - inMin) / (inMax - inMin), 0, 1);
-      return outMin + t * (outMax - outMin);
-    }
-
-    // =================================================================
-    // Apply simulation results
-    // =================================================================
-    function applyYieldToPlants(yieldValue) {
-      const height = mapRange(yieldValue, YIELD_MIN, YIELD_MAX, PLANT_HEIGHT_MIN, PLANT_HEIGHT_MAX);
-      const widthScale = clamp(height / PLANT_HEIGHT_MAX, 0.35, 1.2);
-
-      plantInstances.forEach((plant) => {
-        const variation = plant.userData.variation;
-        plant.scale.set(
-          widthScale * variation,
-          height * variation,
-          widthScale * variation
-        );
-      });
-    }
-
-    function applyWaterToMoistureBar(waterValue) {
-      const barHeight = mapRange(waterValue, WATER_MIN, WATER_MAX, 0.05, MOISTURE_BAR_MAX_HEIGHT);
-      moistureBar.scale.y = barHeight;
-      moistureBar.position.y = barHeight / 2;
-    }
-
-    function updateStatsOverlay(yieldValue, waterValue) {
-      document.getElementById("yield-value").textContent =
-        `Yield: ${Number(yieldValue).toFixed(2)} kg/ha`;
-      document.getElementById("water-value").textContent =
-        `Water: ${Number(waterValue).toFixed(2)} mm`;
-    }
-
-    // =================================================================
-    // Status banner
-    // =================================================================
-    const banner = document.getElementById("status-banner");
-
-    function showLoading(message) {
-      banner.textContent = message;
-      banner.className = "loading";
-    }
-    function showError(message) {
-      banner.textContent = message;
-      banner.className = "error";
-    }
-    function hideBanner() {
-      banner.className = "";
-      banner.textContent = "";
-    }
-
-    // =================================================================
-    // Fetch simulation results
-    // =================================================================
-    async function runSimulation(strategy) {
-      showLoading(`Running "${strategy}" simulation...`);
-
-      const url = `${API_BASE}/run?${new URLSearchParams({ strategy }).toString()}`;
-
-      try {
-        const response = await fetch(url);
-
-        if (!response.ok) {
-          const errBody = await response.json().catch(() => ({}));
-          throw new Error(errBody.error || `Server responded with ${response.status}`);
+        function createCloud() {
+            const cluster = new THREE.Group();
+            const puffCount = 4 + Math.floor(Math.random() * 3);
+            for (let i = 0; i < puffCount; i++) {
+                const radius = 1.2 + Math.random() * 1.3;
+                const puff = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 8), cloudMat);
+                puff.position.set(
+                    (Math.random() - 0.5) * 4,
+                    (Math.random() - 0.5) * 0.8,
+                    (Math.random() - 0.5) * 2
+                );
+                puff.scale.y = 0.6;
+                cluster.add(puff);
+            }
+            return cluster;
         }
 
-        const data = await response.json();
-
-        if (typeof data.yield !== "number" || typeof data.water !== "number") {
-          throw new Error("Malformed response from server");
+        const CLOUD_COUNT = 8;
+        const clouds = [];
+        for (let i = 0; i < CLOUD_COUNT; i++) {
+            const cloud = createCloud();
+            cloud.position.set(
+                (Math.random() - 0.5) * 140,
+                22 + Math.random() * 10,
+                -30 + Math.random() * 90
+            );
+            cloud.userData.speed = 0.3 + Math.random() * 0.5;
+            cloudGroup.add(cloud);
+            clouds.push(cloud);
         }
 
-        applyYieldToPlants(data.yield);
-        applyWaterToMoistureBar(data.water);
-        updateStatsOverlay(data.yield, data.water);
-        hideBanner();
-      } catch (err) {
-        console.error("Simulation request failed:", err);
-        showError(`Could not reach simulation server (${err.message}). Is server.py running on port 5000?`);
-      }
-    }
+        console.log("✅ Clouds created");
 
-    // =================================================================
-    // Strategy buttons
-    // =================================================================
-    const buttons = document.querySelectorAll(".strategy-btn");
-    buttons.forEach((btn) => {
-      btn.addEventListener("click", () => {
-        buttons.forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
-        runSimulation(btn.dataset.strategy);
-      });
-    });
+        // =================================================================
+        // GROUND
+        // =================================================================
+        const fieldGroup = new THREE.Group();
+        scene.add(fieldGroup);
 
-    // =================================================================
-    // Graph dashboard button
-    // =================================================================
-    document.getElementById("gotoDashboard").addEventListener("click", () => {
-      window.open("http://localhost:8501", "_blank");
-    });
+        // Base soil
+        const baseSoilGeo = new THREE.BoxGeometry(ROWS * ROW_SPACING + 4, 0.6, PLANTS_PER_ROW * PLANT_SPACING + 4);
+        const baseSoilMat = new THREE.MeshStandardMaterial({ color: 0x5b4630, roughness: 1 });
+        const baseSoil = new THREE.Mesh(baseSoilGeo, baseSoilMat);
+        baseSoil.position.y = -0.3;
+        baseSoil.receiveShadow = true;
+        fieldGroup.add(baseSoil);
 
-    // =================================================================
-    // Initial load
-    // =================================================================
-    runSimulation("smart");
+        const soilMat = new THREE.MeshStandardMaterial({ color: 0x6b4f36, roughness: 1 });
+        const grassMat = new THREE.MeshStandardMaterial({ color: 0x5fae4b, roughness: 0.9 });
 
-    // =================================================================
-    // Clouds animation
-    // =================================================================
-    function updateClouds(delta) {
-      clouds.forEach((cloud) => {
-        cloud.position.x += cloud.userData.speed * delta;
-        if (cloud.position.x > 90) {
-          cloud.position.x = -90;
+        const rowLength = PLANTS_PER_ROW * PLANT_SPACING;
+
+        for (let r = 0; r < ROWS; r++) {
+            const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
+
+            const ridge = new THREE.Mesh(
+                new THREE.BoxGeometry(ROW_SPACING * 0.8, 0.25, rowLength),
+                soilMat
+            );
+            ridge.position.set(rowX, 0.125, 0);
+            ridge.receiveShadow = true;
+            ridge.castShadow = true;
+            fieldGroup.add(ridge);
+
+            const grass = new THREE.Mesh(
+                new THREE.BoxGeometry(ROW_SPACING * 0.7, 0.06, rowLength),
+                grassMat
+            );
+            grass.position.set(rowX, 0.28, 0);
+            grass.receiveShadow = true;
+            fieldGroup.add(grass);
         }
-      });
-    }
 
-    // =================================================================
-    // Resize
-    // =================================================================
-    window.addEventListener("resize", () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
+        // Grid
+        const grid = new THREE.GridHelper(10, 10, 0x4ade80, 0x1a3a1a);
+        grid.position.y = 0.01;
+        scene.add(grid);
 
-    // =================================================================
-    // Render loop
-    // =================================================================
-    const clock = new THREE.Clock();
+        console.log("✅ Ground created");
 
-    function animate() {
-      requestAnimationFrame(animate);
-      const delta = clock.getDelta();
+        // =================================================================
+        // PLANTS
+        // =================================================================
+        const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7c3f, roughness: 0.8 });
+        const canopyMat = new THREE.MeshStandardMaterial({ color: 0x74c464, roughness: 0.6 });
 
-      updateClouds(delta);
-      controls.update();
-      renderer.render(scene, camera);
-    }
-    animate();
+        const stemGeo = new THREE.CylinderGeometry(0.045, 0.065, 1.0, 10);
+        const leafGeo = new THREE.SphereGeometry(0.24, 10, 10);
 
-    console.log("🌾 3D Farm ready!");
-  </script>
+        const leafOffsets = [
+            [0, 0.1, 0],
+            [0.2, -0.02, 0.05],
+            [-0.2, -0.02, -0.05],
+            [0.05, -0.05, 0.2],
+            [-0.05, -0.05, -0.2],
+        ];
+
+        function createPlant() {
+            const group = new THREE.Group();
+
+            const stem = new THREE.Mesh(stemGeo, stemMat);
+            stem.position.y = 0.5;
+            stem.castShadow = true;
+            group.add(stem);
+
+            const canopy = new THREE.Group();
+            canopy.position.y = 1.0;
+            leafOffsets.forEach(([x, y, z]) => {
+                const leaf = new THREE.Mesh(leafGeo, canopyMat);
+                leaf.position.set(x, y, z);
+                leaf.castShadow = true;
+                canopy.add(leaf);
+            });
+            group.add(canopy);
+
+            return group;
+        }
+
+        const plantInstances = [];
+
+        for (let r = 0; r < ROWS; r++) {
+            const rowX = (r - (ROWS - 1) / 2) * ROW_SPACING;
+            for (let p = 0; p < PLANTS_PER_ROW; p++) {
+                const posZ = (p - (PLANTS_PER_ROW - 1) / 2) * PLANT_SPACING;
+                const plant = createPlant();
+                plant.position.set(
+                    rowX + (Math.random() - 0.5) * 0.08,
+                    0.31,
+                    posZ + (Math.random() - 0.5) * 0.15
+                );
+                plant.userData.variation = 0.9 + Math.random() * 0.2;
+                plant.scale.set(0.01, 0.01, 0.01);
+                fieldGroup.add(plant);
+                plantInstances.push(plant);
+            }
+        }
+
+        console.log(`✅ ${plantInstances.length} plants created`);
+
+        // =================================================================
+        // SOIL MOISTURE BAR
+        // =================================================================
+        const MOISTURE_BAR_MAX_HEIGHT = 2.4;
+        const moistureGeo = new THREE.CylinderGeometry(0.22, 0.22, 1, 24);
+        const moistureMat = new THREE.MeshStandardMaterial({
+            color: 0x3aa0d8,
+            roughness: 0.3,
+            metalness: 0.1,
+            emissive: 0x0a2f45,
+            emissiveIntensity: 0.3,
+        });
+        const moistureBar = new THREE.Mesh(moistureGeo, moistureMat);
+        const fieldWidth = ROWS * ROW_SPACING;
+        moistureBar.position.set(fieldWidth / 2 + 1.4, 0, 0);
+        moistureBar.castShadow = true;
+        scene.add(moistureBar);
+
+        const wellGeo = new THREE.CylinderGeometry(0.25, 0.25, MOISTURE_BAR_MAX_HEIGHT, 24, 1, true);
+        const wellMat = new THREE.MeshBasicMaterial({
+            color: 0x3aa0d8,
+            transparent: true,
+            opacity: 0.12,
+            side: THREE.DoubleSide,
+        });
+        const well = new THREE.Mesh(wellGeo, wellMat);
+        well.position.set(fieldWidth / 2 + 1.4, MOISTURE_BAR_MAX_HEIGHT / 2, 0);
+        scene.add(well);
+
+        console.log("✅ Moisture bar created");
+
+        // =================================================================
+        // HELPERS
+        // =================================================================
+        function clamp(value, min, max) {
+            return Math.max(min, Math.min(max, value));
+        }
+
+        function mapRange(value, inMin, inMax, outMin, outMax) {
+            const t = clamp((value - inMin) / (inMax - inMin), 0, 1);
+            return outMin + t * (outMax - outMin);
+        }
+
+        // =================================================================
+        // APPLY SIMULATION RESULTS
+        // =================================================================
+        function applyYieldToPlants(yieldValue) {
+            const height = mapRange(yieldValue, YIELD_MIN, YIELD_MAX, PLANT_HEIGHT_MIN, PLANT_HEIGHT_MAX);
+            const widthScale = clamp(height / PLANT_HEIGHT_MAX, 0.35, 1.2);
+
+            plantInstances.forEach((plant) => {
+                const variation = plant.userData.variation;
+                plant.scale.set(
+                    widthScale * variation,
+                    height * variation,
+                    widthScale * variation
+                );
+            });
+        }
+
+        function applyWaterToMoistureBar(waterValue) {
+            const barHeight = mapRange(waterValue, WATER_MIN, WATER_MAX, 0.05, MOISTURE_BAR_MAX_HEIGHT);
+            moistureBar.scale.y = barHeight;
+            moistureBar.position.y = barHeight / 2;
+        }
+
+        function updateStatsOverlay(yieldValue, waterValue) {
+            document.getElementById("yield-value").textContent =
+                `Yield: ${Number(yieldValue).toFixed(2)} kg/ha`;
+            document.getElementById("water-value").textContent =
+                `Water: ${Number(waterValue).toFixed(2)} mm`;
+        }
+
+        // =================================================================
+        // STATUS BANNER
+        // =================================================================
+        const banner = document.getElementById("status-banner");
+
+        function showLoading(message) {
+            banner.textContent = message;
+            banner.className = "loading";
+        }
+
+        function showError(message) {
+            banner.textContent = message;
+            banner.className = "error";
+        }
+
+        function hideBanner() {
+            banner.className = "";
+            banner.textContent = "";
+        }
+
+        // =================================================================
+        // FETCH SIMULATION RESULTS
+        // =================================================================
+        async function runSimulation(strategy) {
+            showLoading(`Running "${strategy}" simulation...`);
+
+            const url = `${API_BASE}/run?${new URLSearchParams({ strategy }).toString()}`;
+
+            try {
+                const response = await fetch(url);
+
+                if (!response.ok) {
+                    const errBody = await response.json().catch(() => ({}));
+                    throw new Error(errBody.error || `Server responded with ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                if (typeof data.yield !== "number" || typeof data.water !== "number") {
+                    throw new Error("Malformed response from server");
+                }
+
+                applyYieldToPlants(data.yield);
+                applyWaterToMoistureBar(data.water);
+                updateStatsOverlay(data.yield, data.water);
+                hideBanner();
+            } catch (err) {
+                console.error("Simulation request failed:", err);
+                showError(`Could not reach simulation server (${err.message}). Is server.py running on port 5000?`);
+            }
+        }
+
+        // =================================================================
+        // BUTTONS
+        // =================================================================
+        const buttons = document.querySelectorAll(".strategy-btn");
+        buttons.forEach((btn) => {
+            btn.addEventListener("click", () => {
+                buttons.forEach((b) => b.classList.remove("active"));
+                btn.classList.add("active");
+                runSimulation(btn.dataset.strategy);
+            });
+        });
+
+        document.getElementById("gotoDashboard").addEventListener("click", () => {
+            window.open("http://localhost:8501", "_blank");
+        });
+
+        // =================================================================
+        // INITIAL LOAD
+        // =================================================================
+        runSimulation("smart");
+
+        // =================================================================
+        // CLOUDS ANIMATION
+        // =================================================================
+        function updateClouds() {
+            clouds.forEach((cloud) => {
+                cloud.position.x += cloud.userData.speed * 0.01;
+                if (cloud.position.x > 90) {
+                    cloud.position.x = -90;
+                }
+            });
+        }
+
+        // =================================================================
+        // RESIZE
+        // =================================================================
+        window.addEventListener("resize", () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // =================================================================
+        // RENDER LOOP
+        // =================================================================
+        function animate() {
+            requestAnimationFrame(animate);
+            updateClouds();
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        animate();
+
+        console.log("🌾 3D Farm ready!");
+    </script>
 </body>
 </html>
